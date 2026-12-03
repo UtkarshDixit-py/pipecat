@@ -436,6 +436,48 @@ MARKER_KINDS = ("complete", "short", "long", "incomplete", "silent")
 # it was met, or the beginning of the turn.
 CHECK_FROM = ("previous", "turn_start")
 
+# The keys a turn, a ``send_after:`` block, an expectation and one of its
+# ``calls:`` entries may carry. Any other key is a typo that the parser would
+# otherwise ignore, silently dropping the turn or the assertion it was meant to
+# be.
+TURN_KEYS = frozenset({"audio", "dtmf", "expect", "image", "send_after", "user"})
+SEND_AFTER_KEYS = frozenset({"delay_ms", "event"})
+FUNCTION_CALL_KEYS = frozenset({"args", "name"})
+EXPECTATION_KEYS = frozenset(
+    {
+        "absent",
+        "allow_continue",
+        "args",
+        "calls",
+        "check_from",
+        "eval",
+        "event",
+        "marker",
+        "marker_first",
+        "markers",
+        "metric",
+        "name",
+        "processor",
+        "text_after",
+        "text_contains",
+        "text_excludes",
+        "text_matches",
+        "within_ms",
+    }
+)
+
+
+def _reject_unknown_keys(mapping: dict, accepted: frozenset[str], where: str) -> None:
+    """Reject keys the parser would otherwise ignore, naming the accepted ones."""
+    unknown = sorted(set(mapping) - accepted)
+    if not unknown:
+        return
+    keys = ", ".join(repr(key) for key in unknown)
+    raise ValueError(
+        f"{where}: unknown key{'s' if len(unknown) > 1 else ''} {keys} "
+        f"(accepted: {', '.join(sorted(accepted))})"
+    )
+
 
 @dataclass
 class EvalFunctionCall:
@@ -918,6 +960,8 @@ def _parse_turn(t: Any, path: Path, idx: int) -> EvalScriptTurn:
     if not isinstance(t, dict):
         raise ValueError(f"{path}: turn #{idx} must be a mapping")
 
+    _reject_unknown_keys(t, TURN_KEYS, f"{path}: turn #{idx}")
+
     user, parts = _parse_user(t.get("user"), path, idx)
 
     dtmf = _parse_dtmf(t.get("dtmf"), path, idx)
@@ -1043,6 +1087,8 @@ def _parse_send_after(s: Any, path: Path, turn_idx: int) -> EvalSendAfter:
     if not isinstance(s, dict):
         raise ValueError(f"{path}: turn #{turn_idx} 'send_after:' must be a mapping")
 
+    _reject_unknown_keys(s, SEND_AFTER_KEYS, f"{path}: turn #{turn_idx} 'send_after:'")
+
     event = s.get("event")
     if event is not None and not isinstance(event, str):
         raise ValueError(f"{path}: turn #{turn_idx} 'send_after.event' must be a string if present")
@@ -1067,11 +1113,12 @@ def _parse_expectation(e: Any, path: Path, turn_idx: int, exp_idx: int) -> EvalE
     if not isinstance(e, dict):
         raise ValueError(f"{path}: turn #{turn_idx} expectation #{exp_idx} must be a mapping")
 
+    where = f"{path}: turn #{turn_idx} expectation #{exp_idx}"
+    _reject_unknown_keys(e, EXPECTATION_KEYS, where)
+
     event = e.get("event")
     if not event or not isinstance(event, str):
-        raise ValueError(
-            f"{path}: turn #{turn_idx} expectation #{exp_idx} missing or invalid 'event:'"
-        )
+        raise ValueError(f"{where} missing or invalid 'event:'")
 
     criterion = e.get("eval")
     if criterion is not None and event == "function_call_stopped":
@@ -1146,7 +1193,6 @@ def _parse_expectation(e: Any, path: Path, turn_idx: int, exp_idx: int) -> EvalE
 
     calls = _parse_function_calls(e, event, path, turn_idx, exp_idx) if not absent else None
 
-    where = f"{path}: turn #{turn_idx} expectation #{exp_idx}"
     marker_keys = [key for key in ("marker", "marker_first", "markers", "text_after") if key in e]
     if marker_keys and event != "llm_marker":
         raise ValueError(
@@ -1230,6 +1276,7 @@ def _parse_function_calls(
         if isinstance(c, str):
             out.append(EvalFunctionCall(name=c))
         elif isinstance(c, dict):
+            _reject_unknown_keys(c, FUNCTION_CALL_KEYS, f"{where}: each 'calls:' entry")
             out.append(EvalFunctionCall(name=c.get("name"), args=c.get("args")))
         else:
             raise ValueError(f"{where}: each 'calls:' entry must be a name or a mapping")

@@ -962,6 +962,53 @@ class TestEvalsScenarioParser(unittest.TestCase):
             _script(_write("name: bad\nturns: [{user: hi, expect: [{within_ms: 100}]}]\n"))
         self.assertIn("event", str(cm.exception))
 
+    def test_expectation_unknown_key_rejected(self):
+        with self.assertRaises(ValueError) as cm:
+            _script(
+                _write(
+                    """
+                    name: typo
+                    turns:
+                      - user: hi
+                        expect:
+                          - event: response
+                            text_contain: "hi"
+                    """
+                )
+            )
+        message = str(cm.exception)
+        self.assertIn("unknown key 'text_contain'", message)
+        self.assertIn("text_contains", message)
+
+    def test_turn_unknown_key_rejected(self):
+        with self.assertRaises(ValueError) as cm:
+            _script(_write("name: typo\nturns: [{user: hi, waits: 500}]\n"))
+        message = str(cm.exception)
+        self.assertIn("turn #0: unknown key 'waits'", message)
+        self.assertIn("send_after", message)
+
+    def test_send_after_unknown_key_rejected(self):
+        with self.assertRaises(ValueError) as cm:
+            _script(
+                _write(
+                    "name: typo\nturns: [{user: hi, send_after: {delay_ms: 100, dalay_ms: 5}}]\n"
+                )
+            )
+        message = str(cm.exception)
+        self.assertIn("'send_after:'", message)
+        self.assertIn("unknown key 'dalay_ms'", message)
+
+    def test_calls_entry_unknown_key_rejected(self):
+        with self.assertRaises(ValueError) as cm:
+            _script(
+                _write(
+                    "name: typo\n"
+                    "turns: [{user: hi, expect: [{event: function_call, "
+                    "calls: [{nmae: get_weather}]}]}]\n"
+                )
+            )
+        self.assertIn("unknown key 'nmae'", str(cm.exception))
+
     def test_expectation_dataclass_defaults(self):
         """Construct EvalExpectation directly to lock its defaults."""
         e = EvalExpectation(event="foo")
